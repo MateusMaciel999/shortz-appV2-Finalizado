@@ -1,16 +1,17 @@
 const User = require('./userModel');
 const bcrypt = require('bcryptjs');
+const validateRegistration = require('./registrationValidation');
 
 exports.register = async (req, res) => {
     const { username, email, password, confirmPassword, fullName } = req.body;
     try {
-        // 1. Validação básica de senhas coincidentes
-        if (password !== confirmPassword) {
-            req.flash('error', 'As senhas não coincidem.');
+        const validationError = validateRegistration({ username, email, password, confirmPassword });
+        if (validationError) {
+            req.flash('error', validationError);
             return res.redirect('/register');
         }
 
-        // 2. Verificar se usuário ou e-mail já existem (opcional, mas melhora o UX)
+        // Verificar se usuário ou e-mail já existem.
         const emailExists = await User.findOne({ where: { email } });
         const usernameExists = await User.findOne({ where: { username } });
         if (emailExists || usernameExists) {
@@ -18,11 +19,10 @@ exports.register = async (req, res) => {
             return res.redirect('/register');
         }
 
-        // 3. Hash da senha
+        // Gerar hash da senha antes de salvar no banco.
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
 
-        // 4. Salvar no banco
         await User.create({
             username,
             email,
@@ -30,7 +30,6 @@ exports.register = async (req, res) => {
             fullName
         });
 
-        // 5. Redirecionar para login com mensagem de sucesso
         req.flash('success', 'Conta criada com sucesso! Faça seu login.');
         res.redirect('/login');
 
@@ -43,29 +42,25 @@ exports.register = async (req, res) => {
 
 exports.login = async (req, res) => {
    try {
-      const { login, password } = req.body; // login pode ser email ou username
+      const { login, password } = req.body;
 
-      // 1. Buscar usuário por email OU username
       const user = await User.findOne({
          where: {
             [require('sequelize').Op.or]: [{ email: login }, { username: login }]
          }
       });
 
-      // 2. Verificar se usuário existe e se a senha bate
       if (!user || !(await bcrypt.compare(password, user.password))) {
          req.flash('error', 'E-mail/Usuário ou senha incorretos.');
          return res.redirect('/login');
       }
 
-      // 3. Criar a sessão do usuário
       req.session.user = {
          id: user.id,
          username: user.username,
          email: user.email
       };
 
-      // 4. Redirecionar para o feed
       res.redirect('/feed');
 
    } catch (error) {
@@ -74,7 +69,6 @@ exports.login = async (req, res) => {
       res.redirect('/login');
    }
 };
-
 
 exports.logout = (req, res) => {
    req.session.destroy(() => {
@@ -101,7 +95,6 @@ exports.updateProfile = async (req, res) => {
 
         const updateData = { fullName, bio };
 
-        // Se um arquivo foi enviado pelo Multer, ele estará em req.file
         if (req.file) {
             updateData.profilePic = req.file.filename;
         }
